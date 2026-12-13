@@ -1,0 +1,55 @@
+#!/bin/sh
+# Lançador do ARA 388: compila o núcleo Chapel (src/ara388.chpl) na
+# primeira execução, guardando o binário em build/, e depois só executa.
+# Chapel procurado nesta ordem: $CHPL, extração local em
+# ~/chapel-ara388 (pacote .deb oficial extraído, sem apt global) e
+# `chpl` no PATH (instalação do sistema, como no CI).
+set -eu
+RAIZ=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+CORE="$RAIZ/build/ara388-core"
+FONTE="$RAIZ/src/ara388.chpl"
+
+precisa_compilar=0
+if [ ! -x "$CORE" ]; then
+  precisa_compilar=1
+elif [ "$FONTE" -nt "$CORE" ]; then
+  precisa_compilar=1
+fi
+
+if [ "$precisa_compilar" -eq 1 ]; then
+  mkdir -p "$RAIZ/build"
+  LOCAL="$HOME/chapel-ara388/root"
+  if [ -n "${CHPL:-}" ]; then
+    COMPILADOR="$CHPL"
+  elif [ -x "$LOCAL/usr/bin/chpl" ]; then
+    COMPILADOR="$LOCAL/usr/bin/chpl"
+    CHPL_HOME="$LOCAL/usr/share/chapel/2.5"
+    CHPL_RUNTIME_LIB="$LOCAL/usr/lib/chapel/2.5/runtime/lib"
+    CHPL_RUNTIME_INCL="$LOCAL/usr/lib/chapel/2.5/runtime/include"
+    CHPL_THIRD_PARTY="$LOCAL/usr/lib/chapel/2.5/third-party"
+    LD_LIBRARY_PATH="$LOCAL/usr/lib/chapel/2.5/compiler:$LOCAL/usr/lib/llvm-18/lib:$LOCAL/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    PATH="$LOCAL/usr/lib/llvm-18/bin:$PATH"
+    export CHPL_HOME CHPL_RUNTIME_LIB CHPL_RUNTIME_INCL CHPL_THIRD_PARTY
+    export LD_LIBRARY_PATH PATH
+  elif command -v chpl >/dev/null 2>&1; then
+    COMPILADOR=$(command -v chpl)
+    if [ -z "${CHPL_HOME:-}" ] && [ -d /usr/share/chapel/2.5 ]; then
+      CHPL_HOME=/usr/share/chapel/2.5
+      export CHPL_HOME
+    fi
+  else
+    echo "Chapel (chpl) não encontrado. Instale o pacote oficial" >&2
+    echo "chapel-2.5.0-1.ubuntu24.amd64.deb ou defina \$CHPL." >&2
+    exit 1
+  fi
+  # O pacote .deb oficial traz o runtime pré-compilado para LLVM e RE2
+  # embutido; sem estas variáveis o chpl procura um runtime GNU que o
+  # pacote não inclui.
+  CHPL_LLVM=${CHPL_LLVM:-system}
+  CHPL_RE2=${CHPL_RE2:-bundled}
+  export CHPL_LLVM CHPL_RE2
+  "$COMPILADOR" "$FONTE" -o "$CORE.tmp"
+  mv "$CORE.tmp" "$CORE"
+fi
+
+exec "$CORE" "$@"
