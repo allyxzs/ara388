@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  testes:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar Chapel 2.5.0 (pacote .deb oficial)
+        run: |
+          curl -sL -o /tmp/chapel.deb \
+            https://github.com/chapel-lang/chapel/releases/download/2.5.0/chapel-2.5.0-1.ubuntu24.amd64.deb
+          sudo apt-get update
+          sudo apt-get install -y /tmp/chapel.deb
+          chpl --version
+      - name: Testes
+        run: |
+          chmod +x bin/ara388
+          ./bin/ara388 --version
+          sh tests/testes.sh
+      - name: Gráfico determinístico
+        run: |
+          ./bin/ara388 grafico > assets/grafico.svg
+          git diff --exit-code assets/grafico.svg
